@@ -4,8 +4,298 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Bestiary</title>
-<script src="https://cdn.jsdelivr.net/npm/p5@1.11.1/lib/p5.min.js"></script>
-<style>html,body{margin:0;padding:0;overflow:hidden;background:#000;touch-action:none}canvas{display:block}</style>
+<style>
+:root{--bg:#0d0d0f;--ink:#f1efe9;--mute:#9a978f;--line:#2a2a2e;--acc:#ff5a3c}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,sans-serif;-webkit-user-select:none;user-select:none}
+main{max-width:560px;margin:0 auto;padding:18px 16px 140px;min-height:100vh}
+h1{font-size:30px;line-height:1.05;margin:6px 0 8px;font-weight:700;letter-spacing:-.01em}
+h2{font-size:20px;margin:0 0 6px}
+p{margin:0 0 12px}.mute{color:var(--mute);font-size:14px}
+.step{display:none}.step.on{display:block}
+.cam{position:relative;width:100%;aspect-ratio:3/4;background:#000;border-radius:12px;overflow:hidden;margin:10px 0}
+.cam video{width:100%;height:100%;object-fit:cover}
+.cam .frame{position:absolute;inset:14%;border:2px solid #fff;border-radius:8px;pointer-events:none}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 30%);display:grid;gap:8px;max-width:560px;margin:0 auto}
+button{font:600 17px system-ui;height:52px;border-radius:10px;border:0;background:var(--ink);color:#111;cursor:pointer}
+button.alt{background:#26262a;color:var(--ink)}
+button:disabled{opacity:.4}
+input,select{font:16px system-ui;width:100%;height:46px;border-radius:8px;border:1px solid var(--line);background:#17171a;color:var(--ink);padding:0 12px;margin:6px 0 12px;-webkit-user-select:text;user-select:text}
+label{font-size:14px;color:var(--mute)}
+.traits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.traits button{height:auto;min-height:64px;padding:10px;text-align:left;background:#17171a;color:var(--ink);border:1px solid var(--line);font-weight:500;font-size:15px}
+.traits button.sel{border:2px solid var(--acc)}
+.stepper{display:flex;align-items:center;gap:12px;margin:8px 0 14px}
+.stepper button{width:52px;flex:none}.stepper b{font-size:28px;min-width:2ch;text-align:center}
+.thumbs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:10px 0}
+.thumbs figure{margin:0}.thumbs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;display:block}
+.thumbs figcaption{font-size:12px;color:var(--mute);margin-top:2px}
+.result img{width:100%;border-radius:12px;display:block;margin:10px 0;-webkit-user-select:auto;user-select:auto}
+.entry{border-left:3px solid var(--acc);padding:2px 0 2px 12px;margin:12px 0}
+.entry i{display:block;font-size:20px;margin-bottom:4px}
+.status{font-size:14px;color:var(--mute);min-height:1.4em}
+.err{color:var(--acc)}
+</style>
 </head>
-<body><script src="sketch.js"></script></body>
+<body>
+<main>
+  <!-- 0 · start -->
+  <section class="step on" id="s-start">
+    <h1>Bestiary</h1>
+    <p>No creature can come from one body alone.</p>
+    <p class="mute">Each person brings a part of someone else's body, a fragment of the place and one trait. When phones touch, the parts gather. With two people or more, a beast is born.</p>
+    <label for="gkey">Gemini API key (creates the image)</label>
+    <input id="gkey" type="password" autocomplete="off" placeholder="AIza…">
+    <label for="ckey">Claude API key (composes the beast and writes its entry, optional)</label>
+    <input id="ckey" type="password" autocomplete="off" placeholder="sk-ant-…">
+    <p class="mute">Keys stay on this device. Photos are sent to Claude and Gemini to create the beast and are not stored by this site.</p>
+  </section>
+
+  <!-- 1 · body -->
+  <section class="step" id="s-body">
+    <h2>1 · A part of someone else</h2>
+    <p class="mute">Point the camera at another person and frame one part of their body: a hand, a head, a foot, a shoulder, hair.</p>
+    <div class="cam"><video id="v1" playsinline muted autoplay></video><div class="frame"></div></div>
+  </section>
+
+  <!-- 2 · place -->
+  <section class="step" id="s-place">
+    <h2>2 · A fragment of the place</h2>
+    <p class="mute">Frame a piece of where you are: a wall, the floor, a plant, a window, an object.</p>
+    <div class="cam"><video id="v2" playsinline muted autoplay></video><div class="frame"></div></div>
+  </section>
+
+  <!-- 3 · trait -->
+  <section class="step" id="s-trait">
+    <h2>3 · One trait you give it</h2>
+    <p class="mute">Choose one. The others will choose theirs.</p>
+    <div class="traits" id="traits"></div>
+    <div id="traitValue"></div>
+  </section>
+
+  <!-- 4 · gather -->
+  <section class="step" id="s-gather">
+    <h2>4 · Gather</h2>
+    <p class="mute">Touch your phone with someone else's phone. Each touch adds their part, their place and their trait. You need at least two people.</p>
+    <div class="thumbs" id="thumbs"></div>
+    <p id="traitsSummary"></p>
+    <p class="status" id="gstatus"></p>
+  </section>
+
+  <!-- 5 · beast -->
+  <section class="step" id="s-beast">
+    <div class="status" id="bstatus"></div>
+    <div class="result" id="result"></div>
+    <div class="entry" id="entry"></div>
+  </section>
+</main>
+
+<div class="bar" id="bar"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
+<script>
+{
+const ROOM = 'sofia-kezia/bestiary/moma-dec';
+const BROKER = 'wss://broker.hivemq.com:8884/mqtt';
+const GEMINI_MODEL = 'gemini-3.1-flash-image';
+const CLAUDE_MODEL = 'claude-sonnet-5-5';
+const TRAITS = [
+  { k: 'heads', label: 'Heads', type: 'count', min: 1, max: 7, def: 2 },
+  { k: 'legs', label: 'Legs', type: 'count', min: 0, max: 12, def: 4 },
+  { k: 'arms', label: 'Arms', type: 'count', min: 0, max: 8, def: 2 },
+  { k: 'eyes', label: 'Eyes', type: 'count', min: 0, max: 20, def: 3 },
+  { k: 'species', label: 'A species', type: 'pick', opts: ['bird', 'insect', 'fish', 'reptile', 'mammal', 'mollusc', 'plant', 'fungus', 'crustacean', 'amphibian'] },
+  { k: 'wings', label: 'Wings', type: 'pick', opts: ['feathered wings', 'insect wings', 'membrane wings', 'fins'] },
+  { k: 'cover', label: 'Skin', type: 'pick', opts: ['scales', 'fur', 'shell', 'feathers', 'bark', 'bare skin', 'moss'] },
+  { k: 'size', label: 'Size', type: 'pick', opts: ['fits in a hand', 'the size of a dog', 'the size of a person', 'the size of a room', 'the size of a building'] },
+];
+const $ = id => document.getElementById(id);
+const myId = Math.random().toString(36).slice(2, 6).toUpperCase();
+const mine = { id: myId, body: null, place: null, trait: null };
+let gathered = [], client = null, myBump = 0, pending = [], stream = null, accel = 0;
+const store = { get: k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+$('gkey').value = store.get('gkey'); $('ckey').value = store.get('ckey');
+
+function show(id) { document.querySelectorAll('.step').forEach(s => s.classList.toggle('on', s.id === id)); window.scrollTo(0, 0); }
+function bar(btns) {
+  $('bar').innerHTML = '';
+  btns.forEach(([label, fn, alt, dis]) => { const b = document.createElement('button'); b.textContent = label; if (alt) b.className = 'alt'; if (dis) b.disabled = true; b.onclick = fn; $('bar').appendChild(b); });
+}
+
+// ---------- camera ----------
+async function camera(videoEl) {
+  if (!stream) stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+  videoEl.srcObject = stream; await videoEl.play().catch(() => {});
+}
+function snap(videoEl) {
+  const vw = videoEl.videoWidth, vh = videoEl.videoHeight;
+  if (!vw) return null;
+  const box = videoEl.getBoundingClientRect(), s = Math.max(box.width / vw, box.height / vh);
+  const cw = box.width / s, ch = box.height / s, cx = (vw - cw) / 2, cy = (vh - ch) / 2;
+  const fx = cx + cw * 0.14, fy = cy + ch * 0.14, fw = cw * 0.72, fh = ch * 0.72;
+  const out = 384, k = out / Math.max(fw, fh), c = document.createElement('canvas');
+  c.width = Math.round(fw * k); c.height = Math.round(fh * k);
+  c.getContext('2d').drawImage(videoEl, fx, fy, fw, fh, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.72);
+}
+
+// ---------- flow ----------
+function toStart() { show('s-start'); bar([['Start', begin]]); }
+async function begin() {
+  store.set('gkey', $('gkey').value.trim()); store.set('ckey', $('ckey').value.trim());
+  try { if (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) await DeviceMotionEvent.requestPermission(); } catch (e) {}
+  window.addEventListener('devicemotion', e => {
+    const a = e.acceleration; if (a && a.x !== null) accel = Math.hypot(a.x, a.y, a.z);
+    if ($('s-gather').classList.contains('on') && accel > 14 && Date.now() - myBump > 900) bump();
+  });
+  toBody();
+}
+async function toBody() {
+  show('s-body'); bar([['Take the photo', () => { mine.body = snap($('v1')); if (mine.body) toPlace(); }]]);
+  try { await camera($('v1')); } catch (e) { bar([['Camera not available: use a sample', () => { mine.body = sample('#c98f6f'); toPlace(); }]]); }
+}
+async function toPlace() {
+  show('s-place'); bar([['Take the photo', () => { mine.place = snap($('v2')) || sample('#8e9a7a'); toTrait(); }], ['Back', toBody, true]]);
+  try { await camera($('v2')); } catch (e) {}
+}
+function toTrait() {
+  show('s-trait');
+  $('traits').innerHTML = TRAITS.map((t, i) => `<button data-i="${i}">${t.label}</button>`).join('');
+  $('traits').querySelectorAll('button').forEach(b => b.onclick = () => pickTrait(+b.dataset.i));
+  $('traitValue').innerHTML = '';
+  bar([['Continue', toGather, false, true], ['Back', toPlace, true]]);
+}
+function pickTrait(i) {
+  const t = TRAITS[i];
+  $('traits').querySelectorAll('button').forEach(b => b.classList.toggle('sel', +b.dataset.i === i));
+  if (t.type === 'count') {
+    mine.trait = { k: t.k, v: t.def };
+    $('traitValue').innerHTML = `<div class="stepper"><button class="alt" id="minus">−</button><b id="num">${t.def}</b><button class="alt" id="plus">+</button><span class="mute">${t.label.toLowerCase()}</span></div>`;
+    const set = d => { mine.trait.v = Math.max(t.min, Math.min(t.max, mine.trait.v + d)); $('num').textContent = mine.trait.v; };
+    $('minus').onclick = () => set(-1); $('plus').onclick = () => set(1);
+  } else {
+    mine.trait = { k: t.k, v: t.opts[0] };
+    $('traitValue').innerHTML = `<select id="pick">${t.opts.map(o => `<option>${o}</option>`).join('')}</select>`;
+    $('pick').onchange = e => mine.trait.v = e.target.value;
+  }
+  bar([['Continue', toGather], ['Back', toPlace, true]]);
+}
+function toGather() {
+  if (!gathered.some(g => g.id === myId)) gathered = [mine];
+  show('s-gather'); renderGather();
+  bar([['Create the beast', toBeast, false, gathered.length < 2], ['Simulate touch (desktop)', bump, true], ['Test without a partner', testPartner, true]]);
+}
+function renderGather() {
+  $('thumbs').innerHTML = gathered.map((g, i) => `<figure><img src="${g.body}" alt="Body part from person ${i + 1}"><figcaption>${g.id === myId ? 'you' : 'person ' + (i + 1)}</figcaption></figure><figure><img src="${g.place}" alt="Place fragment from person ${i + 1}"><figcaption>place</figcaption></figure>`).join('');
+  $('traitsSummary').textContent = 'Traits: ' + describeTraits();
+  $('gstatus').textContent = gathered.length < 2 ? 'Waiting for at least one more person.' : `${gathered.length} people gathered. You can create the beast, or keep touching phones to add more.`;
+}
+function describeTraits() {
+  const t = combine();
+  return [t.heads && `${t.heads} heads`, t.legs !== undefined && `${t.legs} legs`, t.arms && `${t.arms} arms`, t.eyes && `${t.eyes} eyes`,
+    t.species.length && `part ${t.species.join(', part ')}`, t.wings.length && t.wings.join(' and '), t.cover.length && `covered in ${t.cover.join(' and ')}`, t.size && t.size].filter(Boolean).join(' · ') || 'none yet';
+}
+function combine() {
+  const t = { species: [], wings: [], cover: [] };
+  gathered.forEach(g => { if (!g.trait) return; const { k, v } = g.trait;
+    if (typeof v === 'number') t[k] = (t[k] || 0) + v; else if (k === 'size') t.size = v; else if (!t[k].includes(v)) t[k].push(v); });
+  return t;
+}
+
+// ---------- touching phones ----------
+function connect() {
+  if (!window.mqtt) return;
+  client = mqtt.connect(BROKER);
+  client.on('connect', () => client.subscribe(ROOM));
+  client.on('message', (t, payload) => { try { received(JSON.parse(payload.toString())); } catch (e) {} });
+}
+function bump() {
+  if (!$('s-gather').classList.contains('on')) return;
+  myBump = Date.now();
+  if (client && client.connected) client.publish(ROOM, JSON.stringify({ id: myId, body: mine.body, place: mine.place, trait: mine.trait }));
+  const near = pending.filter(p => myBump - p.t < 900); pending = [];
+  if (near.length) near.forEach(p => add(p.msg)); else $('gstatus').textContent = 'Touch sent… waiting for the other phone.';
+}
+function received(msg) {
+  if (msg.id === myId) return;
+  if (Date.now() - myBump < 900) add(msg); else pending.push({ t: Date.now(), msg });
+}
+function add(msg) {
+  if (gathered.some(g => g.id === msg.id)) return;
+  gathered.push({ id: msg.id, body: msg.body, place: msg.place, trait: msg.trait });
+  toGather();
+}
+function testPartner() { add({ id: 'TEST' + gathered.length, body: sample('#6f8fb8'), place: sample('#b7a98f'), trait: { k: 'species', v: 'insect' } }); }
+function sample(color) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = color; g.fillRect(0, 0, 256, 256);
+  Array.from({ length: 60 }, () => { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.25})`; g.fillRect(Math.random() * 256, Math.random() * 256, 20 + Math.random() * 60, 4 + Math.random() * 20); });
+  return c.toDataURL('image/jpeg', 0.8);
+}
+
+// ---------- creating the beast ----------
+const b64 = d => d.split(',')[1];
+async function toBeast() {
+  show('s-beast'); $('result').innerHTML = ''; $('entry').innerHTML = '';
+  bar([['New beast', () => { gathered = []; mine.body = mine.place = mine.trait = null; toBody(); }], ['Back to the gathering', toGather, true]]);
+  const traits = describeTraits();
+  let plan = { name: 'Bestia loci', prompt: templatePrompt(traits),
+    entry: `Born of ${gathered.length} people who never shared a body. It wears parts that belonged to others and the skin of the place where they met. It does not survive alone.` };
+  const ckey = store.get('ckey'), gkey = store.get('gkey');
+  if (ckey) {
+    $('bstatus').textContent = 'Claude is looking at the parts and composing the beast…';
+    try { plan = await askClaude(ckey, traits); } catch (e) { $('bstatus').innerHTML = `<span class="err">Claude could not be reached (${e.message}). Using a simple description.</span>`; }
+  }
+  $('entry').innerHTML = `<i>${esc(plan.name)}</i>${esc(plan.entry)}`;
+  if (!gkey) { $('bstatus').innerHTML = '<span class="err">Add a Gemini API key on the start screen to create the image.</span>'; return; }
+  $('bstatus').textContent = 'The beast is being born… (about 10–30 seconds)';
+  try {
+    const img = await askGemini(gkey, plan.prompt);
+    $('result').innerHTML = `<img src="${img}" alt="${esc(plan.name)}">`;
+    $('bstatus').textContent = `Born of ${gathered.length} people · press and hold the image to save it.`;
+  } catch (e) { $('bstatus').innerHTML = `<span class="err">The image could not be created (${esc(e.message)}).</span>`; }
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function templatePrompt(traits) {
+  return `Using the reference photos, create one single hybrid creature. The 1st, 3rd, 5th (odd-numbered) reference images are fragments of human bodies; build the creature's anatomy from them, keeping their real skin, clothing and hair. The other reference images are fragments of the place; use their textures and colors as the creature's skin and as the environment. Traits: ${traits}. Photorealistic, natural light, documentary photograph of the creature standing in that place, like a specimen discovered there. One creature only, no text.`;
+}
+async function askClaude(key, traits) {
+  const content = [];
+  gathered.forEach((g, i) => {
+    content.push({ type: 'text', text: `Person ${i + 1}, a part of someone else's body:` }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64(g.body) } });
+    content.push({ type: 'text', text: `Person ${i + 1}, a fragment of the place:` }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64(g.place) } });
+  });
+  content.push({ type: 'text', text:
+`You keep a bestiary at MoMA. ${gathered.length} people each brought a photo of part of someone else's body, a photo of the place, and one trait. Combined traits: ${traits}.
+Compose a single hybrid creature from all of it. Reply with JSON only:
+{"name": "a Latin-like binomial name",
+ "prompt": "a precise visual description for an image model that will receive the same photos in the same order (body 1, place 1, body 2, place 2, ...). Say exactly which body photo becomes which part of the creature (keep their real skin, clothes and hair), which place photo becomes its skin or covering, and where it stands. Respect every trait and count. Photorealistic documentary photograph, natural light, one creature, no text.",
+ "entry": "a bestiary entry of 2-3 short sentences: what it is made of, how it moves, what it needs. Precise and strange, not cute. It cannot exist alone."}` });
+  const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+    body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 900, messages: [{ role: 'user', content }] }) });
+  const j = await r.json(); if (!r.ok) throw new Error(j.error ? j.error.message : r.status);
+  const txt = j.content.map(c => c.text || '').join('');
+  const out = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
+  if (!out.prompt) throw new Error('no description');
+  return { name: out.name || 'Bestia loci', prompt: out.prompt, entry: out.entry || '' };
+}
+async function askGemini(key, prompt) {
+  const parts = [{ text: prompt }];
+  gathered.forEach(g => { parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64(g.body) } }, { inline_data: { mime_type: 'image/jpeg', data: b64(g.place) } }); });
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, { method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+    body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'] } }) });
+  const j = await r.json(); if (!r.ok) throw new Error(j.error ? j.error.message : r.status);
+  const out = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).find(p => p.inlineData || p.inline_data);
+  if (!out) throw new Error('no image returned' + (j.promptFeedback ? ': ' + JSON.stringify(j.promptFeedback) : ''));
+  const d = out.inlineData || out.inline_data;
+  return `data:${d.mimeType || d.mime_type || 'image/png'};base64,${d.data}`;
+}
+
+connect(); toStart();
+if (location.search.includes('demo')) { mine.body = sample('#c98f6f'); mine.place = sample('#8e9a7a'); mine.trait = { k: 'heads', v: 3 }; toGather(); }
+}
+</script>
+</body>
 </html>

@@ -2,8 +2,8 @@
 
 Prototype for the MoMA x Anthropic Creative Sprint, by Sofía Bernasconi and Elizabeth Kezia Widjaja.
 
-No creature can come from one body alone. Capture a part of another person's body with your phone, stretch its pixels by moving the phone through space, then touch phones with someone else to join their part to your creature.
+No creature can come from one body alone. Each person photographs a part of someone else's body and a fragment of the place, and chooses one trait (heads, legs, a species, wings, skin, size). Touching phones gathers everyone's contributions. With two people or more, Claude looks at the photos and composes the creature and its bestiary entry, and Gemini creates the image using the photos as references.
 
 Live: https://sofibernasconi.github.io/bestiary/
 
-Built with p5.js, MediaPipe Pose Landmarker and MQTT. Camera images are processed in the browser and are not stored.
+API keys are entered on the start screen and stay on the device. Photos are sent to Claude and Gemini to create the beast and are not stored by this site.
